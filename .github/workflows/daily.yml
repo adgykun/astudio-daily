@@ -3,12 +3,14 @@ name: AStudio Daily
 on:
   # 上游仓库默认不跑定时，避免空跑。
   # fork 后需要云端定时时，取消下面两行注释。cron 使用 UTC。
-  # schedule:
-  #   - cron: "17 1 * * *"
+  schedule:
+    - cron: "17 22 * * *"  # 北京时间 06:17
+    - cron: "17 6 * * *"   # 北京时间 14:17
+    - cron: "17 14 * * *"  # 北京时间 22:17
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: AStudio-Daily
@@ -41,4 +43,19 @@ jobs:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           BARK_URL: ${{ secrets.BARK_URL }}
           WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
-        run: python astudio_daily.py
+        run: |
+          set -o pipefail
+          python astudio_daily.py 2>&1 | tee astudio_run.log
+
+      - name: Notify Feishu on failure
+        if: failure()
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          LOG_FILE: astudio_run.log
+        run: |
+          python feishu_guard.py
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .alert-state.json
+          git diff --cached --quiet || git commit -m "chore: record alert date [skip ci]"
+          git push origin HEAD:${GITHUB_REF_NAME} || true
